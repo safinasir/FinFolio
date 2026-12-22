@@ -141,7 +141,7 @@ def screen(records,objective,risk,islamic):
     if islamic: skip(~df.KMI,'Outside KMI All Share')
     skip(df[['PKR','PE','YieldPct','Change1Y','Volume30']].isna().any(axis=1),'Missing data')
     skip(df.PKR<=0,'No price')
-    skip((df.PE<=0)|(df.YieldPct<0)|(df.YieldPct>100)|(df.Change1Y<=-100),'Check ratios')
+    skip((df.PE<=0)|(df.YieldPct<0)|(df.YieldPct>100)|(df.Change1Y<=-100)|(df.Change1Y>500),'Check ratios')
     volume,pe,loss={'Low':(100000,15,-20),'Medium':(50000,25,-35),'High':(15000,45,-55)}[risk]
     skip(df.Volume30<volume,'Thin trading')
     skip(df.PE>pe,'High P/E')
@@ -1301,718 +1301,107 @@ PK12TB291026|12 Month Treasury Bills Mat - 29-Oct-26|Government debt|October 29,
 PK12TB300927|12 Month Treasury Bills - 30-Sep-27|Government debt|September 30, 2027"""
 import streamlit as st
 import plotly.express as px
-st.set_page_config(page_title='FinFolio • Goal adviser',layout='wide')
-st.markdown("""<style>
-.block-container{max-width:1420px;padding-top:3.8rem}
-[data-testid=stMetric]{background:#fff;border:1px solid #d2e3dd;border-radius:16px;padding:15px}
-[data-testid=stMetricValue]{font-size:clamp(18px,2vw,30px);color:#0b6559}
-.banner{background:radial-gradient(circle at 95% 130%,#127467,transparent 53%),#092f35;color:white;text-align:center;border-radius:22px;padding:30px 10px;margin-bottom:16px}
-.banner strong{display:block;font-size:clamp(30px,4vw,58px);letter-spacing:-1.7px;line-height:1.3}
-.banner small{color:#abe3d2;letter-spacing:3px;font-weight:bold}
-h2,h3{letter-spacing:-.6px}
-</style>""",unsafe_allow_html=True)
-
+st.set_page_config(page_title='FinFolio | Invest with purpose',page_icon='◈',layout='wide')
+st.markdown('''<style>
+.block-container{max-width:1180px;padding-top:2.5rem;padding-bottom:3rem} [data-testid=stSidebar]{background:#102b35} [data-testid=stSidebar] *{color:#e4f1ef} [data-testid=stMetric]{background:#fff;border:1px solid #dce7e4;border-radius:16px;padding:18px} [data-testid=stMetricValue]{color:#087c68;font-size:27px} .hero{background:linear-gradient(115deg,#102b35,#086b60);color:white;border-radius:22px;padding:32px;margin-bottom:24px}.hero h1{color:white;font-size:38px;margin:8px 0}.hero p{color:#d4ece7;margin:0}.eyebrow{font-size:12px;letter-spacing:3px;color:#9ee6ce;font-weight:700} h2,h3{letter-spacing:-.5px} [data-testid=stSidebar] [data-testid=stMarkdownContainer] h1{color:white} </style>''',unsafe_allow_html=True)
+fmt=lambda x:f'PKR {x:,.0f}'
 def secret(key):
-    if os.getenv(key):
-        return os.getenv(key)
-    try:
-        return st.secrets[key]
-    except (FileNotFoundError,KeyError):
-        return ''
-
-read_market=st.cache_data(ttl=1800,show_spinner=False)(market)
-read_debt=st.cache_data(ttl=14400,show_spinner=False)(debt_market)
-read_rates=st.cache_data(ttl=14400,show_spinner=False)(bills)
-money=lambda n:f'PKR {n:,.0f}'
-st.sidebar.title('FinFolio')
-page=st.sidebar.radio('Workspace',['Goal adviser','Mutual funds & ETFs','Market research','Business Analytics'])
-st.sidebar.caption('Educational simulation • Fictional profiles only. No trades or personal financial advice.')
-if page!='Business Analytics':
-    with st.sidebar:
-        goal=st.selectbox('What are you saving for?',['Umrah','University fees','Home deposit','Dividend income','Long-term wealth'])
-        months=st.slider('Months until payment',1,180,48)
-        cost=st.number_input('Target in today’s PKR',1000,100000000,600000,10000)
-        start=st.number_input('Already set aside (PKR)',0,100000000,100000,5000)
-        budget=st.number_input('Monthly budget after bills and reserves',0,5000000,16000,500)
-        inflation=st.slider('Annual goal cost increase (%)',0,30,7)
-        risk=st.radio('Tolerance for losses',['Low','Medium','High'],index=1,horizontal=True)
-        flexible=st.checkbox('I can delay this goal if markets fall')
-        islamic=st.checkbox('Islamic products only',value=True)
-        fund=st.selectbox('Equity fund preference',[ETF,MIF] if islamic else [ETF,MIF,NIT],
-                          help='Applies only if this goal qualifies for stocks. Compare the products on Mutual funds & ETFs.')
-        objective=st.selectbox('Stock preference',['Dividends','Momentum','Value'])
-        st.caption('High risk allows more equity for long flexible goals and relaxes liquidity and valuation filters. Losses may be larger. Returns are not guaranteed.')
-        st.caption('The target is a lump sum. For dividend income, enter the capital you want to build. Budget excludes emergency savings.')
-    licensed=str(secret('PSX_AUTHORIZED')).lower()=='true'
-    if page=='Market research':
-        day,yields,source=read_rates()
-    data,stamp=read_market() if licensed else (sample(),'22 Dec 2026')
-    NAMES={row['Symbol']:row['Company'] for row in data}
-    ranked=screen(data,objective,risk,islamic)
-    leaders=shortlist(ranked)
-    picks=[r['Symbol'] for r in leaders]
-    target,required,monthly,weights,now,flows=plan(goal,cost,months,start,budget,inflation,risk,islamic,flexible,picks,fund)
-    selected=[r for r in leaders if r['Symbol'] in weights]
-    st.markdown(f"""<div class="banner"><small>FINFOLIO &nbsp; / &nbsp; PAKISTAN</small>
-    <strong>{goal} · {months} months</strong>Goal-based robo-advisory &nbsp; / &nbsp; Educational investment plan</div>""",unsafe_allow_html=True)
-    st.caption('Fictional case study • No real trades or guarantees. Projections exclude fees, taxes and dealing costs.')
-    if licensed:
-        st.info(f'PSX screener • {len(data)} records • page date {stamp}. The page date is not a last-trade timestamp. Quotes may be delayed. Refresh interval 30 minutes.')
-    else:
-        st.warning(f'Classroom mode • {len(data)} real symbol identifiers from {stamp}. All stock prices, ratios, volume, performance and rankings are fictional. Do not trade on these results.')
-    if page=='Goal adviser':
+    try: return os.getenv(key) or st.secrets.get(key,'')
+    except (FileNotFoundError,KeyError): return os.getenv(key,'')
+@st.cache_data(ttl=1800,show_spinner=False)
+def live(): return market()
+licensed=str(secret('PSX_AUTHORIZED')).lower()=='true'
+records,stamp=live() if licensed else (sample(),'22 Dec 2026')
+with st.sidebar:
+    st.title('◈ FinFolio')
+    st.caption('INVEST WITH PURPOSE')
+    page=st.radio('WORKSPACE',['My investment plan','Explore investments','Business model'],label_visibility='collapsed')
+    st.divider()
+    st.caption('Pakistan • WealthTech')
+    st.caption('University project / Assignment 4')
+headers={'My investment plan':('Make your money work for your goals.','Build a portfolio around your budget, timeline and comfort with risk.'),'Explore investments':('Discover your investment options.','Explore the market, compare investment types and understand the risks.'),'Business model':('The business behind FinFolio.','Explore subscription revenue, operating costs and break-even.')}
+a,b=headers[page]
+st.markdown(f'<div class="hero"><div class="eyebrow">FINFOLIO / PAKISTAN</div><h1>{a}</h1><p>{b}</p></div>',unsafe_allow_html=True)
+st.caption('Educational prototype • Fictional profiles only • Not financial advice')
+if page!='Business model':
+    if licensed: st.caption(f'Authorized source mode • PSX page date: {stamp} • {len(records)} records • cached for 30 minutes; trade freshness not guaranteed.')
+    else: st.caption('Demo market data • Real reference symbols, simulated prices and ratios. No live updates.')
+    if not records: st.warning('Market feed unavailable. No individual stock picks will be generated.')
+if page=='My investment plan':
+    st.subheader('01 / Tell us about your goal')
+    with st.container(border=True):
         a,b,c=st.columns(3)
-        a.metric('Projected cost at deadline',money(target))
-        b.metric('Monthly saving needed at 0% return',money(required))
-        c.metric('Monthly amount in this plan',money(monthly))
-        gap=max(target-start-monthly*months,0)
-        if start>=target:
-            st.success('The target is already funded. Keep the planned payment liquid and review price changes.')
-        elif gap:
-            st.warning(f'At zero return the shortfall is {money(gap)}. Add {money(required-budget)} a month or revisit the deadline. Risk stays unchanged.')
-        else:
-            st.success(f'On track at zero return. The unused monthly budget is {money(budget-monthly)}. Losses or a price increase could still create a gap.')
-        if goal=='Umrah':
-            st.write('Umrah packages can change with fares and the PKR/SAR exchange rate. Use the cost slider to test a higher package price. Gold does not reliably track this cost.')
-        st.subheader('Investment plan for your goal')
-        reason={BANK:'Keep a liquid buffer for payments and rounding.',CASH:'Short-term Islamic money market exposure. Fund value and redemption timing can vary.',
-            GOLD:'Small gold position for diversification. It pays no dividend and can fall.',
-            MIF:'A manager selects Shariah-compliant shares for longer-term growth. The fund can lose value.',
-            NIT:'Index exposure through the NIT Pakistan Gateway Index. Equity prices can fall.',
-            ETF:'Spread equity exposure across an index. The value can fall before your deadline.',
-            BILL:'Short government maturity. Reinvest only if the next maturity fits your deadline.'}
-        for stock in selected:
-            reason[stock['Symbol']]=f"{stock['Company']} · {stock['Sector']} · {objective} score {stock['Score']:.1f}/100. Strongest passing score in its sector." + (' Simulated.' if not licensed else '')
-        left,right=st.columns([1,1.7])
-        with left:
-            fig=px.pie(names=list(weights),values=list(weights.values()),hole=.72,
-                       color_discrete_sequence=['#0a5856','#83bead','#d99d3c','#4867a1','#aa5c56'])
-            fig.update_traces(sort=False,textinfo='percent',textposition='inside')
-            fig.update_layout(showlegend=False,height=265,margin=dict(t=10,b=10,l=10,r=10))
-            fig.add_annotation(text='<b>Target mix</b>',showarrow=False)
-            st.plotly_chart(fig,width='stretch')
-        with right:
-            for k,w in weights.items():
-                link=LINK.get(k,PSX+'company/'+k)
-                label=k if k==BANK else f'[{k}]({link})'
-                st.markdown(f'**{w:g}% · {label}** &nbsp; {money(now[k])} now · {money(flows[k])}/month')
-                st.caption(reason[k])
-        st.caption('Amounts are target allocations rounded for display. Pool small contributions until minimum purchases are possible. Check fund terms, charges and settlement dates.')
-        if fund not in weights:
-            st.info('No equity fund for this plan. The model excludes shares when the goal is funded, risk tolerance is low, the deadline is within a year, or the date is fixed and less than five years away.')
-        else:
-            st.caption('Compare the selected equity fund with alternatives under Mutual funds & ETFs.')
-        if BILL in weights:
-            st.write('Treasury bills use PKR 5,000 face-value multiples. The subscription price depends on the auction. Hold unplaced cash until a suitable auction.')
-        if islamic:
-            st.caption('Islamic mode uses KMI All Share membership as an initial filter. Check current Shariah status independently.')
-        if selected:
-            st.markdown('#### Individual share allocation')
-            st.caption('One company per sector, up to five. At least half of equity stays in the chosen fund. Fund holdings may overlap. Whole-share estimates omit trading costs and lot constraints.')
-            st.dataframe(pd.DataFrame([{'Symbol':r['Symbol'],'Sector':r['Sector'],'Target %':weights[r['Symbol']],
-                'Initial PKR':round(now[r['Symbol']],2),'Monthly PKR':round(flows[r['Symbol']],2),
-                'Initial shares':int(now[r['Symbol']]//r['PKR'])} for r in selected]),hide_index=True,width='stretch')
-        else:
-            st.caption('No individual shares. The case needs five years or more, at least 15% in equities, a remaining target and passing stocks.')
-        st.subheader('When to adjust the plan')
-        st.write('Review quarterly. Compare actual holdings with the target mix and direct new money to underweight positions first. With 12 months left, move market exposure to the defensive allocation. With three months left, hold the payment in cash.')
-        held=st.selectbox('Compare an existing holding',[BANK,CASH,BILL,ETF,MIF,NIT,GOLD]+list(NAMES))
-        balance=st.number_input('Current value within your starting amount (PKR)',0,start,0)
-        delta=now.get(held,0)-balance
-        action='Add' if delta>0 else 'Reduce' if delta<0 else 'Hold'
-        st.info(f'{action} · {held} · difference from target {money(abs(delta))}. This is a model rebalance before fees, not a price prediction.')
-        st.subheader('Will the money last until the deadline?')
-        with st.expander('Change annual return assumptions'):
-            st.write('Hypothetical effective annual returns. Auction cutoffs and analyst estimates are not forecasts for this plan.')
-            defensive=st.slider('Defensive investment (%)',-10,25,6)
-            equity=st.slider('Equity total return including dividends (%)',-35,35,8)
-            metal=st.slider('Gold (%)',-35,35,3)
-        rates={CASH:defensive,BILL:defensive,ETF:equity,MIF:equity,NIT:equity,GOLD:metal,**dict.fromkeys(NAMES,equity)}
-        base=project(start,monthly,months,weights,rates)
-        stress=project(start,monthly,months,weights,{CASH:0,BILL:0,ETF:-20,MIF:-20,NIT:-20,GOLD:-15,**dict.fromkeys(NAMES,-30)})
-        chart=pd.DataFrame({'Month':range(months+1),'Model':base,'Stress':stress,'Goal':target})
-        st.plotly_chart(px.line(chart,x='Month',y=['Model','Stress','Goal'],color_discrete_sequence=['#116c63','#b8593d','#637997'],labels={'value':'PKR','variable':'Path'}),width='stretch')
-        st.write(f'Model **{money(base[-1])}** · Stress **{money(stress[-1])}** · Stress shortfall **{money(max(0,target-stress[-1]))}**')
-        st.caption('Stress assumptions per year while held • equity funds −20%, individual shares −30%, gold −15%, remaining assets 0%. Both paths use monthly rebalancing and month-end contributions. These are scenarios, not probabilities.')
-        summary=f'{goal} | {months} months | {risk} risk | Target PKR {target:,} | Monthly PKR {monthly:,}\n'
-        summary+='\n'.join(f'{k}: {w}% | initial {now[k]:,.2f} | monthly {flows[k]:,.2f} PKR' for k,w in weights.items())
-        summary+=f'\nStress ending PKR {stress[-1]:,.0f}. Educational simulation. '+('Delayed PSX screen.' if licensed else 'Stock inputs simulated.')
-        st.download_button('Download plan',summary,'FinFolio-plan.txt')
-        with st.expander('Ask Gemini to explain this allocation'):
-            language=st.selectbox('Explain in',['English','Urdu','Roman Urdu'])
-            consent=st.checkbox('Send this fictional plan and its allocations to Gemini for an explanation.')
-            if st.button('Explain my plan',disabled=not consent):
-                key=secret('GEMINI_API_KEY')
-                if not key:
-                    st.info('Gemini is optional. The rule-based plan is available above.')
-                else:
-                    try:
-                        r=requests.post('https://generativelanguage.googleapis.com/v1beta/interactions',
-                            headers={'x-goog-api-key':key},timeout=35,
-                            json={'model':'gemini-3.5-flash-lite','store':False,'input':
-                            f'Explain the rationale and one limitation in {language} in under 90 words. No numbers, no trades or new products. Educational only. '+summary})
-                        r.raise_for_status()
-                        answer=' '.join(i.get('text','') for step in r.json()['steps'] if step.get('type')=='model_output' for i in step['content'] if i.get('type')=='text')
-                        st.write(answer if answer.strip() and not re.search(r'\d',answer) else 'Use the verified allocation and explanations above.')
-                    except (requests.RequestException,KeyError,ValueError,TypeError):
-                        st.info('AI unavailable. The model portfolio remains usable.')
-    elif page=='Mutual funds & ETFs':
-        st.subheader('One investment, many holdings')
-        l,r=st.columns(2)
-        with l.container(border=True):
-            st.markdown('### Mutual fund')
-            st.write('The fund pools money from many people. You usually place an order with the fund company or distributor. Its dealing schedule determines the applicable price based on net asset value (NAV).')
-            st.caption('Check management fees, entry or exit charges, cut-off times and redemption delays.')
-        with r.container(border=True):
-            st.markdown('### ETF · Exchange-traded fund')
-            st.write('One unit gives you a share in a basket. You trade it through a broker during exchange hours. The price can differ from the net value of the underlying holdings.')
-            st.caption('Check the fund fee, brokerage, trading volume and the gap between buying and selling prices.')
-        st.markdown('[Read the PSX guide to ETFs](https://www.psx.com.pk/psx/product-and-services/products/exchange-traded-funds-etfs)')
-        st.subheader('Which funds fit this goal?')
-        st.write('These are examples, not a ranking of providers. Both equity ETFs and equity mutual funds can lose money. The fund’s holdings determine its main risks.')
-        catalog={
-            CASH:('Money market mutual fund','Short-term Islamic money market instruments. Lower volatility is the aim, but capital is not guaranteed.'),
-            GOLD:('Gold mutual fund','Exposure to gold through contracts. Gold prices can fall and the fund does not provide a predictable income.'),
-            MIF:('Equity mutual fund','A manager selects Shariah-compliant equities. Both stock prices and management decisions affect the result.'),
-            ETF:('Equity ETF','Tracks the Meezan Pakistan Index. This gives exposure to multiple Shariah-compliant shares, with equity and concentration risk.'),
-            NIT:('Equity ETF','Tracks the NIT Pakistan Gateway Index. Large listed shares can still fall together. Excluded from our Islamic-only selection.')}
-        for name,(kind,description) in catalog.items():
-            if islamic and name==NIT:
-                continue
-            with st.container(border=True):
-                x,y=st.columns([3,1])
-                x.caption(kind.upper())
-                x.markdown(f'**[{name}]({LINK[name]})**')
-                x.write(description)
-                if name in weights:
-                    y.metric('Target weight',f'{weights[name]}%')
-                    y.caption(f'{money(flows[name])} per month')
-                    x.caption('Included in the current plan.')
-                else:
-                    if start>=target or months<=3:
-                        why='The plan keeps the payment in cash.'
-                    elif name==CASH:
-                        why='The conventional example uses Treasury bills for the defensive allocation.'
-                    elif name==GOLD:
-                        why='The low-risk or short-term plan excludes gold.'
-                    elif not any(f in weights for f in (MIF,ETF,NIT)):
-                        why='Your deadline or tolerance for losses excludes equities.'
-                    else:
-                        why='Another equity fund is selected. Change the equity fund preference in the sidebar to compare.'
-                    y.metric('Target weight','0%')
-                    x.caption(why)
-        st.subheader('Compare annual fees')
-        st.write('For the same starting amount and hypothetical return, see how annual fund expenses affect the balance. These sample fees are adjustable and do not represent quoted product charges.')
-        amount=st.number_input('One-time amount for the comparison (PKR)',1000,100000000,100000,1000)
-        gross=st.slider('Same return before fees (%)',-30,30,8)
-        a,b=st.columns(2)
-        for col,title,fee in [(a,'Mutual fund',2.0),(b,'ETF',0.8)]:
-            fee=col.number_input(title+' annual fee (%)',0.,10.,fee,0.1)
-            net=amount*((1+gross/100)*(1-fee/100))**(months/12)
-            col.metric(f'{title} after {months} months',money(net))
-            col.caption('Estimated reduction from fees '+money(amount*(1+gross/100)**(months/12)-net))
-        st.caption('Annual compounding with proportional fees. Other costs, tax and trading spreads are omitted. Open the linked provider pages for product details.')
-    else:
-        st.subheader('Pakistan Stock Exchange · market screen')
-        if not ranked.empty:
-            a,b,c=st.columns(3)
-            a.metric('Symbols reviewed',len(ranked))
-            b.metric('Passed the filters',int((ranked.Status=='Pass').sum()))
-            c.metric('Selected for this goal',len(selected))
-            st.caption('Passing companies are research candidates. The plan checks the deadline and loss tolerance again before adding shares.')
-            with st.expander('How are companies scored?'):
-                st.write('Only ordinary-share candidates in ALLSHR are ranked. We exclude NC flags, special issues, nonpositive P/E, missing figures and invalid prices. Islamic mode also requires KMI All Share membership, a proxy that needs independent review.')
-                st.write('Low / Medium / High require average daily volume of 100,000 / 50,000 / 15,000 shares, P/E no higher than 15 / 25 / 45 and one-year price change of at least −20% / −35% / −55%. Dividends requires at least 3% yield. Momentum requires positive one-year change.')
-                st.write('Percentile weights in order of dividend yield, cheaper P/E, one-year momentum and trading volume are 55/20/10/15 for Dividends, 5/15/55/25 for Momentum and 15/55/10/20 for Value. High shifts 10 points from volume to momentum. Low does the reverse.')
-                st.caption('Annual price change is not volatility, earnings growth or expected return. Ratios differ across sectors. Low P/E can indicate distress. Dividends can be cut. The 0–100 score only compares passing peers.')
-            def show_table(frame):
-                columns=['Symbol','Company','Sector','Status','Score','PKR','PE','YieldPct','Change1Y','Volume30','Type','KMI']
-                st.dataframe(frame[columns].round(2).rename(columns={'YieldPct':'Yield %','Change1Y':'1 year %','Volume30':'Avg volume 30d'}),hide_index=True,width='stretch')
-            st.markdown('#### Highest-ranked company in each of up to five sectors')
-            if leaders:
-                show_table(pd.DataFrame(leaders))
-            else:
-                st.info('No companies passed. The model leaves any equity allocation in the fund.')
-            st.markdown('#### Search the complete screener')
-            search=st.text_input('Symbol or company name',placeholder='Try UBL, OGDC or a company name')
-            a,b=st.columns(2)
-            sector=a.selectbox('Sector',['All sectors']+sorted(ranked.Sector.unique()))
-            status=b.selectbox('Filter result',['All results']+sorted(ranked.Status.unique()))
-            part=ranked[ranked.Symbol.str.contains(search.strip(),case=False,regex=False)|
-                        ranked.Company.str.contains(search.strip(),case=False,regex=False)]
-            if sector!='All sectors': part=part[part.Sector==sector]
-            if status!='All results': part=part[part.Status==status]
-            st.caption(f'{len(part)} matching rows. Table filters do not change your goal. Use the sidebar for that.')
-            show_table(part)
-            if len(part):
-                symbol=st.selectbox('Inspect one symbol',list(part.Symbol),format_func=lambda k:k+' · '+NAMES[k])
-                row=part[part.Symbol==symbol].iloc[0]
-                st.write(f"{symbol} · {row.Status} · Goal allocation {weights.get(symbol,0)}%")
-                st.markdown(f'[PSX quote and filings]({PSX}company/{symbol}) &nbsp; • &nbsp; [Analyst outlook if covered](https://stockanalysis.com/quote/psx/{symbol}/forecast/) &nbsp; • &nbsp; [PSX screener]({PSX}screener)')
-                if licensed and st.button('Check dated quote, annual range and earnings'):
-                    try:
-                        profile=fetch(PSX+'company/'+symbol)
-                        price,low,high,pe,div,eps,stamp,fy=parse_stock(symbol,profile,fetch(PSX+'screener'))
-                        if round(row.PKR,2)!=price: raise ValueError('Quote changed')
-                        st.write(f'Quote {stamp} • PKR {price:,.2f} • annual range {low:,.2f}–{high:,.2f} • FY {fy} EPS growth {eps:.1f}%')
-                        st.progress((price-low)/(high-low))
-                        st.caption('A price near the annual low does not mean a recovery is likely. This check does not change the market ranking.')
-                    except (ValueError,TypeError,IndexError,requests.RequestException):
-                        st.warning('No consistent recent quote. Review the PSX filing or refresh.')
-                with st.expander('Compare an external analyst target'):
-                    st.caption('Enter comparable figures from the dated source. The gap is an opinion, not a forecast used for selection.')
-                    quote=st.number_input('Observed price (PKR)',0.,1000000.,0.,key='obs'+symbol)
-                    target_price=st.number_input('Analyst target (PKR)',0.,1000000.,0.,key='tar'+symbol)
-                    report=st.date_input('Report date',value=None,max_value=today(),key='date'+symbol)
-                    if quote and target_price and report:
-                        st.metric('Gap to analyst target',f'{(target_price/quote-1)*100:+.1f}%')
-        else:
-            st.warning('Stock source unavailable. No individual shares selected.')
-        st.divider()
-        st.subheader('Exchange-traded funds')
-        st.caption('Research directory. Equity and debt funds require different benchmarks. Only the fund choices in the adviser enter the model.')
-        for label,codes in [('Equity',['UBLPETF','NITGETF','NBPGETF','JSMFETF','ACIETF','JSGBETF']),('Islamic equity',['MZNPETF','MIIETF']),('Debt',['HBLTETF'])]:
-            st.markdown('**'+label+'**  ·  '+'  ·  '.join(f'[{k}]({PSX}etf/{k})' for k in codes))
-        st.markdown('[PSX fund directory](https://www.psx.com.pk/psx/product-and-services/products/exchange-traded-funds-etfs) · [Mutual fund research](https://www.mufap.com.pk/)')
-        st.subheader('Sukuk, government bonds and corporate debt')
-        st.caption('Separate directory, including restricted issues. A listing does not establish retail eligibility. Coupon or rental rate is not yield to maturity.')
-        debt=read_debt() if licensed else [dict(zip(['Code','Instrument','Group','Maturity'],line.split('|'))) for line in DEBT_LIST.splitlines()]
-        if debt:
-            bonds=pd.DataFrame(debt)
-            dates=pd.to_datetime(bonds.Maturity,format='%B %d, %Y',errors='coerce')
-            end=pd.Timestamp(today())+pd.DateOffset(months=months)
-            bonds['Timing']='After goal'
-            bonds.loc[dates<=end,'Timing']='By deadline'
-            bonds.loc[dates<=pd.Timestamp(today()),'Timing']='Past or due today'
-            bonds.loc[dates.isna(),'Timing']='Check date'
-            group=st.selectbox('Security type',['All groups']+sorted(bonds.Group.unique()))
-            if group!='All groups': bonds=bonds[bonds.Group==group]
-            if st.checkbox('Only maturities before or on my deadline',value=True):
-                bonds=bonds[bonds.Timing=='By deadline']
-            st.caption(f'{len(bonds)} of {len(debt)} records • '+('PSX page' if licensed else 'Directory dated 22 Dec 2026')+' • Dates only, no suitability inference.')
-            st.dataframe(bonds,hide_index=True,width='stretch')
-        st.markdown(f'[PSX debt directory]({PSX}debt-market) · [Trading panel including derivatives]({PSX}trading-panel)')
-        st.subheader('Government of Pakistan · Treasury bills')
-        st.markdown(f'[Auction cutoffs · {day:%d %b %Y}]({source}) · [SBP]({SBP}) · [InvestPak terms]({BILLS})')
-        if source!=SBP or (today()-day).days>21:
-            st.warning('Historical reference only. A current auction was not verified. Check SBP before using these figures.')
-        for col,m,y in zip(st.columns(3),[3,6,12],yields):
-            col.metric(f'{m} months · annualised',f'{y:.4f}%')
-        st.caption('Different maturities have different rollover risks. A cutoff is not a locked-in multiyear return. Islamic mode excludes these bills.')
-        if st.button('Refresh market sources'):
-            read_debt.clear()
-            read_market.clear()
-            read_rates.clear()
-            st.rerun()
-# REVENUE AND BUSINESS SIMULATOR
-elif page == "Business Analytics":
-
-    import math
-
-    st.markdown("""
-    <div style="
-        background: linear-gradient(135deg, #103A3D, #168578);
-        padding: 35px;
-        border-radius: 18px;
-        text-align: center;
-        color: white;
-    ">
-        <h1 style="color: white; font-size: 42px;">
-            FinFolio Business Intelligence
-        </h1>
-        <p style="font-size: 20px;">
-            Revenue, Profitability & Growth
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.write("")
-
-    st.write("""
-    Explore FinFolio's proposed freemium business model.
-    Adjust customer acquisition, subscription prices,
-    institutional partnerships and AI operating costs
-    to evaluate financial sustainability.
-    """)
-
-    st.subheader("Original Assignment 3 pricing")
-
-    a, b, c = st.columns(3)
-
+        goal=a.selectbox('Your goal',['Long-term wealth','Umrah','University fees','Home deposit','Dividend income'])
+        months=b.slider('Time available (months)',1,180,84)
+        risk=c.radio('Risk comfort',['Low','Medium','High'],index=1,horizontal=True,help='Higher risk means greater exposure to investments that may lose value.')
+        cost=a.number_input('Target amount today (PKR)',1000,100000000,600000,10000)
+        start=b.number_input('Current savings (PKR)',0,100000000,100000,5000)
+        budget=c.number_input('Monthly savings budget (PKR)',0,5000000,16000,500)
+        islamic=a.toggle('Islamic investments only',value=True)
+        flexible=b.toggle('Flexible deadline',value=True)
+        objective=c.selectbox('Stock strategy',['Value','Dividends','Momentum'])
+        with st.expander('Advanced assumptions'):
+            inflation=st.slider('Annual increase in goal cost (%)',0,30,7)
+            fund=st.selectbox('Equity fund',[ETF,MIF] if islamic else [ETF,MIF,NIT])
+    ranked=screen(records,objective,risk,islamic)
+    leaders=shortlist(ranked)
+    target,required,monthly,weights,now,flows=plan(goal,cost,months,start,budget,inflation,risk,islamic,flexible,[r['Symbol'] for r in leaders],fund)
+    st.subheader('02 / Your personalized model plan')
+    a,b,c=st.columns(3); a.metric('Future goal cost',fmt(target)); b.metric('Monthly contribution',fmt(monthly)); c.metric('Funding gap at 0% return',fmt(max(0,target-start-monthly*months)))
+    if required>budget: st.warning(f'Your budget is short by {fmt(required-budget)} per month at zero return. Consider a longer deadline or smaller goal; the model will not increase risk to close the gap.')
+    else: st.success('Your goal is on track at zero return under the entered assumptions. Losses may still create a shortfall.')
+    names={r['Symbol']:r['Company'] for r in leaders}
+    rows=[{'Investment':names.get(k,k),'Allocation':w,'Invest now':fmt(now[k]),'Monthly':fmt(flows[k])} for k,w in weights.items()]
+    a,b=st.columns([1,1.4])
     with a:
-        st.metric("Free Plan", "PKR 0")
-        st.write("Basic financial planning and education.")
-
+        fig=px.pie(pd.DataFrame(rows),names='Investment',values='Allocation',hole=.68,color_discrete_sequence=['#087c68','#173f50','#e4ad54','#78b9b1','#5577aa','#b8c8cf','#8c77b5'])
+        fig.update_layout(height=340,margin=dict(l=0,r=0,t=10,b=0),showlegend=False); fig.update_traces(textinfo='percent'); st.plotly_chart(fig,use_container_width=True)
     with b:
-        st.metric("Premium Plan", "PKR 299")
-        st.write("Advanced simulations and expanded AI access.")
-
-    with c:
-        st.metric("University Plan", "PKR 120,000")
-        st.write("Annual institutional access and workshops.")
-
-    st.divider()
-    st.subheader("Revenue Simulation Inputs")
-
-    col1, col2, col3 = st.columns(3)
-
-    users = col1.number_input(
-        "Monthly Active Users",
-        min_value=0,
-        max_value=1000000,
-        value=1000,
-        step=100
-    )
-
-    conversion = col2.slider(
-        "Premium Conversion Rate (%)",
-        0, 100, 20
-    )
-
-    premium_price = col3.number_input(
-        "Monthly Subscription Price (PKR)",
-        min_value=0,
-        value=299,
-        step=50
-    )
-
-    universities = col1.number_input(
-        "University Contracts",
-        min_value=0,
-        value=2,
-        step=1
-    )
-
-    university_price = col2.number_input(
-        "Annual University Fee (PKR)",
-        min_value=0,
-        value=120000,
-        step=10000
-    )
-
-    st.subheader("Operating Cost Assumptions")
-
-    a, b, c = st.columns(3)
-
-    platform_cost = a.number_input(
-        "Platform Cost per User (PKR)",
-        min_value=0,
-        value=20,
-        step=5
-    )
-
-    ai_cost = b.number_input(
-        "AI Cost per User (PKR)",
-        min_value=0,
-        value=15,
-        step=5
-    )
-
-    fixed_cost = c.number_input(
-        "Monthly Fixed Costs (PKR)",
-        min_value=0,
-        value=100000,
-        step=10000
-    )
-
-    # Calculate revenue
-    premium_users = users * conversion / 100
-
-    premium_revenue = premium_users * premium_price
-
-    institutional_revenue = (
-        universities * university_price / 12
-    )
-
-    total_revenue = (
-        premium_revenue + institutional_revenue
-    )
-
-    # Calculate operating expenses
-    variable_cost_per_user = platform_cost + ai_cost
-
-    total_platform_cost = users * platform_cost
-
-    total_ai_cost = users * ai_cost
-
-    variable_costs = users * variable_cost_per_user
-
-    total_costs = variable_costs + fixed_cost
-
-    profit = total_revenue - total_costs
-
-    # Financial performance indicators
-    if total_revenue > 0:
-        profit_margin = profit / total_revenue * 100
-    else:
-        profit_margin = 0
-
-    if users > 0:
-        revenue_per_user = total_revenue / users
-    else:
-        revenue_per_user = 0
-
-    contribution_per_user = (
-        premium_price * conversion / 100
-        - variable_cost_per_user
-    )
-
-    # Break-even calculation
-    if contribution_per_user > 0:
-
-        break_even = math.ceil(
-            max(fixed_cost - institutional_revenue, 0)
-            / contribution_per_user
-        )
-
-    else:
-
-        break_even = None
-
-    st.divider()
-    st.subheader("Monthly Business Performance")
-
-    a, b, c, d = st.columns(4)
-
-    a.metric(
-        "Total Revenue",
-        f"PKR {total_revenue:,.0f}"
-    )
-
-    b.metric(
-        "Operating Costs",
-        f"PKR {total_costs:,.0f}"
-    )
-
-    c.metric(
-        "Operating Profit / Loss",
-        f"PKR {profit:,.0f}"
-    )
-
-    d.metric(
-        "Profit Margin",
-        f"{profit_margin:.1f}%"
-        if total_revenue > 0 else "N/A"
-    )
-
-    a, b, c = st.columns(3)
-
-    a.metric(
-        "Expected Premium Subscribers",
-        f"{premium_users:,.1f}"
-    )
-
-    b.metric(
-        "Revenue per Active User",
-        f"PKR {revenue_per_user:,.2f}"
-    )
-
-    c.metric(
-        "Annualized Operating Result",
-        f"PKR {profit * 12:,.0f}"
-    )
-
-    if profit > 0:
-        st.success(
-            "FinFolio is profitable under these assumptions."
-        )
-
-    elif profit == 0:
-        st.success("FinFolio is operating at break-even.")
-
-    else:
-        st.warning(
-            "FinFolio is operating at a loss "
-            "under these assumptions."
-        )
-
-    # Revenue and expense breakdown
-    st.divider()
-    st.subheader("Revenue and Cost Breakdown")
-
-    revenue_data = pd.DataFrame({
-        "Category": [
-            "Premium Subscriptions",
-            "University Contracts",
-            "Platform Costs",
-            "AI Costs",
-            "Fixed Costs"
-        ],
-        "Amount (PKR)": [
-            premium_revenue,
-            institutional_revenue,
-            total_platform_cost,
-            total_ai_cost,
-            fixed_cost
-        ],
-        "Type": [
-            "Revenue",
-            "Revenue",
-            "Expense",
-            "Expense",
-            "Expense"
-        ]
-    })
-
-    fig = px.bar(
-        revenue_data,
-        x="Category",
-        y="Amount (PKR)",
-        color="Type",
-        text_auto=".3s",
-        color_discrete_map={
-            "Revenue": "#168578",
-            "Expense": "#D97757"
-        }
-    )
-
-    fig.update_layout(
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        font_color="#123D40",
-        xaxis_title="",
-        legend_title=""
-    )
-
-    st.plotly_chart(fig, width="stretch")
-
-    st.dataframe(
-        revenue_data.round(2),
-        width="stretch",
-        hide_index=True
-    )
-
-    # Break-even analysis
-    st.divider()
-    st.subheader("Break-Even Analysis")
-
-    if break_even is not None:
-
-        st.metric(
-            "Estimated Active Users Needed",
-            f"{break_even:,}"
-        )
-
-        remaining_users = max(break_even - users, 0)
-
-        st.write(
-            f"Additional users needed: "
-            f"**{remaining_users:,}**"
-        )
-
-        st.write(
-            f"Contribution from each additional user: "
-            f"**PKR {contribution_per_user:,.2f}**"
-        )
-
-    elif institutional_revenue >= fixed_cost:
-
-        st.info("""
-        University revenue currently covers fixed costs,
-        but additional users do not generate positive
-        incremental contribution under these assumptions.
-        """)
-
-    else:
-
-        st.warning("""
-        Increasing the number of users alone cannot
-        achieve break-even because expected subscription
-        revenue per user does not exceed variable cost.
-        Review pricing, conversion rates or AI costs.
-        """)
-
-    # Calculate business growth projections
-    chart_limit = max(
-        5000,
-        users * 2,
-        int((break_even or 0) * 1.2)
-    )
-
-    growth_records = []
-
-    for point in range(51):
-
-        n = chart_limit * point / 50
-
-        projected_revenue = (
-            n * conversion / 100 * premium_price
-            + institutional_revenue
-        )
-
-        projected_cost = (
-            n * variable_cost_per_user
-            + fixed_cost
-        )
-
-        growth_records.append({
-            "Active Users": n,
-            "Monthly Revenue": projected_revenue,
-            "Monthly Costs": projected_cost
-        })
-
-    growth_data = pd.DataFrame(growth_records)
-
-    fig = px.line(
-        growth_data,
-        x="Active Users",
-        y=["Monthly Revenue", "Monthly Costs"],
-        color_discrete_sequence=[
-            "#168578",
-            "#D97757"
-        ]
-    )
-
-    if break_even is not None:
-        fig.add_vline(
-            x=break_even,
-            line_dash="dash",
-            line_color="#123D40",
-            annotation_text="Estimated break-even"
-        )
-
-    fig.update_layout(
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        font_color="#123D40",
-        yaxis_title="Monthly Amount (PKR)",
-        legend_title=""
-    )
-
-    st.plotly_chart(fig, width="stretch")
-
-    st.subheader("Business Sustainability")
-
-    st.write("""
-    FinFolio earns money through subscriptions and
-    institutional partnerships rather than encouraging
-    unnecessary investment transactions.
-
-    This aligns the business model with its mission
-    of improving long-term financial well-being.
-    """)
-
-    st.info("""
-    These default assumptions are based on Assignment 3.
-    All results are illustrative. Subscriber counts are
-    expected values based on conversion assumptions.
-    Break-even assumes constant pricing, conversion,
-    university contracts and operating costs.
-
-    Taxes, initial development costs and changes in
-    customer retention are excluded. Actual AI costs
-    and commercial demand require further validation.
-    """)
-
-# FOOTER AND DISCLAIMER
-st.divider()
-
-st.caption(
-    "FinFolio | Financial Innovation and Technology | Assignment 4"
-)
-
-st.caption(
-    "Disclaimer: This is an educational prototype using simulated "
-    "financial information. It does not provide professional "
-    "financial or investment advice."
-)
+        st.markdown('**Where your money goes**')
+        for k,w in weights.items():
+            st.markdown(f'**{names.get(k,k)} · {w:g}%**  —  {fmt(flows[k])}/month')
+            st.progress(w/100)
+    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    equity=sum(w for k,w in weights.items() if k in [ETF,MIF,NIT] or k in names)
+    st.info(f'Why this mix? Your {risk.lower()} risk setting and {months}-month deadline allow {equity:g}% equity exposure in this model. Defensive assets and cash help limit risk; individual stocks are capped and diversified by sector.')
+    st.subheader('03 / See your potential growth')
+    rates={k:(0 if k==BANK else 8 if k in [CASH,BILL] else 6 if k==GOLD else 12) for k in weights}
+    stress={k:(-15 if k==GOLD else -20 if k in [ETF,MIF,NIT] else -30 if k in names else 0) for k in weights}
+    base=project(start,monthly,months,weights,rates); adverse=project(start,monthly,months,weights,stress)
+    a,b,c=st.columns(3); a.metric('Illustrative outcome',fmt(base[-1])); b.metric('Stress outcome',fmt(adverse[-1])); c.metric('Stress shortfall',fmt(max(0,target-adverse[-1])))
+    chart=pd.DataFrame({'Month':range(months+1),'Illustrative growth':base,'Stress scenario':adverse,'No investment return':[start+i*monthly for i in range(months)],'Goal':[target]*(months+1)})
+    fig=px.line(chart,x='Month',y=chart.columns[1:],color_discrete_sequence=['#087c68','#d16b57','#7893a4','#d2a24f']); fig.update_layout(yaxis_title='PKR',legend_title='',height=360); st.plotly_chart(fig,use_container_width=True)
+    st.caption('Illustrative annual assumptions: defensive assets 8%, gold 6%, equities 12%, cash 0%. Stress: defensive/cash 0%, gold −15%, equity funds −20%, shares −30%. Monthly rebalancing and defensive shift near deadline; no fees or taxes. Not forecasts.')
+elif page=='Explore investments':
+    t1,t2,t3=st.tabs(['Stocks','Funds & ETFs','Sukuk & debt'])
+    with t1:
+        a,b,c=st.columns(3); risk=a.selectbox('Risk filter',['Low','Medium','High'],index=1); obj=b.selectbox('Strategy',['Value','Dividends','Momentum']); isl=c.toggle('Islamic only',True)
+        frame=screen(records,obj,risk,isl)
+        if not frame.empty:
+            a,b,c=st.columns(3); a.metric('Records screened',len(frame)); b.metric('Eligible candidates',int(frame.Status.eq('Pass').sum())); c.metric('Sector leaders',len(shortlist(frame)))
+            st.markdown('**Top research candidates**')
+            for col,r in zip(st.columns(5),shortlist(frame)):
+                with col:
+                    with st.container(border=True):
+                        st.markdown(f"**{r['Symbol']}**"); st.caption(r['Company']); st.metric('Screen score',f"{r['Score']:.1f}/100"); st.caption(r['Sector'])
+            q=st.text_input('Search company or ticker'); sector=st.selectbox('Sector',['All sectors']+sorted(frame.Sector.unique())); only=st.checkbox('Show eligible only')
+            f=frame[frame.Symbol.str.contains(q,case=False,regex=False)|frame.Company.str.contains(q,case=False,regex=False)]
+            if sector!='All sectors': f=f[f.Sector==sector]
+            if only: f=f[f.Status=='Pass']
+            st.dataframe(f[['Symbol','Company','Sector','Status','Score','PKR','PE','YieldPct','Change1Y','Volume30','KMI']],hide_index=True,use_container_width=True)
+            st.caption('Score ranks eligible peers; it is not a return forecast. Extreme annual changes above 500% are flagged for review. KMI membership is only an initial Shariah filter.')
+        st.markdown('[Official PSX screener](https://dps.psx.com.pk/screener)')
+    with t2:
+        st.dataframe(pd.DataFrame([['Meezan Cash Fund','Money market','Lower'],['Meezan Gold Fund','Gold','Higher'],['Meezan Islamic Fund','Equity','Higher']]+[[x,'Equity ETF','Higher'] for x in ['UBLPETF','NITGETF','NBPGETF','JSMFETF','ACIETF','JSGBETF','MZNPETF','MIIETF']]+[['HBLTETF','Debt ETF','Varies']],columns=['Product','Type','Illustrative risk']),hide_index=True,use_container_width=True)
+        st.caption('Research directory, not a complete fund comparison. Check current fees, holdings and eligibility with providers.')
+    with t3:
+        d=pd.DataFrame([x.split('|') for x in DEBT_LIST.splitlines()],columns=['Code','Instrument','Group','Maturity']); group=st.selectbox('Security type',['All']+sorted(d.Group.unique())); st.dataframe(d if group=='All' else d[d.Group==group],hide_index=True,use_container_width=True); st.caption('Historical directory; private issues may be restricted. No current yields or retail eligibility inferred.'); st.markdown('[PSX debt market](https://dps.psx.com.pk/debt-market) · [SBP](https://www.sbp.org.pk/)')
+else:
+    st.subheader('Revenue simulation')
+    a,b,c=st.columns(3); users=a.number_input('Monthly users',0,1000000,1000,100); conversion=b.slider('Premium conversion (%)',0,100,20); price=c.number_input('Monthly premium price (PKR)',0,100000,299); universities=a.number_input('University contracts',0,10000,2); fee=b.number_input('Annual university fee (PKR)',0,10000000,120000); variable=c.number_input('Variable cost per user (PKR)',0,100000,35); fixed=a.number_input('Monthly fixed costs (PKR)',0,100000000,100000)
+    subs=users*conversion/100*price; inst=universities*fee/12; rev=subs+inst; costs=fixed+users*variable; profit=rev-costs; contribution=conversion/100*price-variable
+    a,b,c=st.columns(3); a.metric('Monthly revenue',fmt(rev)); b.metric('Monthly costs',fmt(costs)); c.metric('Monthly profit / loss',fmt(profit))
+    st.metric('Break-even users',f'{math.ceil(max(0,fixed-inst)/contribution):,}' if contribution>0 else 'Not reached by growth' if inst<fixed else '0 (institutional revenue covers fixed costs)')
+    st.bar_chart(pd.DataFrame({'PKR':[subs,inst,fixed,users*variable]},index=['Subscriptions','University contracts','Fixed costs','Variable costs']))
+    st.caption('Assumed freemium subscription and institutional licensing model. No real revenue. Break-even assumes constant prices, conversion and costs.')
+st.divider(); st.caption('FinFolio • Financial Innovation and Technology • Educational prototype, not financial advice. No transactions or guaranteed returns.')
