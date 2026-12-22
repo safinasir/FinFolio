@@ -1369,7 +1369,7 @@ if page=='My investment plan':
     stress={k:(-15 if k==GOLD else -20 if k in [ETF,MIF,NIT] else -30 if k in names else 0) for k in weights}
     base=project(start,monthly,months,weights,rates); adverse=project(start,monthly,months,weights,stress)
     a,b,c=st.columns(3); a.metric('Illustrative outcome',fmt(base[-1])); b.metric('Stress outcome',fmt(adverse[-1])); c.metric('Stress shortfall',fmt(max(0,target-adverse[-1])))
-    chart=pd.DataFrame({'Month':range(months+1),'Illustrative growth':base,'Stress scenario':adverse,'No investment return':[start+i*monthly for i in range(months)],'Goal':[target]*(months+1)})
+    chart=pd.DataFrame({'Month':range(months+1),'Illustrative growth':base,'Stress scenario':adverse,'No investment return':[start+i*monthly for i in range(months+1)],'Goal':[target]*(months+1)})
     fig=px.line(chart,x='Month',y=chart.columns[1:],color_discrete_sequence=['#087c68','#d16b57','#7893a4','#d2a24f']); fig.update_layout(yaxis_title='PKR',legend_title='',height=360); st.plotly_chart(fig,use_container_width=True)
     st.caption('Illustrative annual assumptions: defensive assets 8%, gold 6%, equities 12%, cash 0%. Stress: defensive/cash 0%, gold −15%, equity funds −20%, shares −30%. Monthly rebalancing and defensive shift near deadline; no fees or taxes. Not forecasts.')
 elif page=='Explore investments':
